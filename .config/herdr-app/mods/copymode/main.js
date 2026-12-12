@@ -4,6 +4,7 @@
 //   cursor      : a blinking cursor, first where the program's cursor is. h j k l (or arrows) move it, u d page,
 //                 w b next and previous word, a e line start and end, g G top and bottom of the history (in a full-screen program the view jumps there too), v starts the selection at the cursor
 //   select      : the same keys move the end of the selection; y or enter copies; v again goes back to the cursor
+//   lines       : yy (cursor state) or Y (either state) copies whole lines: the cursor's line, or every line the selection touches
 //   copied      : y or enter always copies; a green splash names what the clipboard holds now (lines, characters, the start
 //                 of the text) for SPLASH_MS (0.6 s), then the mode leaves. Any key leaves at once. y in the
 //                 cursor state only says to press v first. The cursor is one steady cell, never a whole row.
@@ -124,6 +125,16 @@ export default class CopyMode extends View {
     cx.notify();
     await cx.sleep(SPLASH_MS); // short, so the chat gets the keyboard back fast
     this.leave();
+  }
+
+  // yy / Y: select whole rows (the cursor's row, or in the select state every row from the anchor to the cursor)
+  // in line mode, then copy them like y does.
+  async yankLines(cx) {
+    const a = this.st === "select" && this.anchor ? this.anchor.row : this.row;
+    const from = Math.min(a, this.row), to = Math.max(a, this.row);
+    this.sel("terminal.select", { at: { row: from, col: 0 }, to: { row: to, col: 0 }, mode: "line" });
+    await cx.sleep(30);
+    return this.copy(cx);
   }
 
   // The text of a screen row (a full-screen program: the screen is all there is), to find it again after a scroll.
@@ -249,6 +260,8 @@ export default class CopyMode extends View {
     log("copymode: key=" + k + " state=" + this.st);
     this.idle = Date.now();
     this.note = null;
+    const afterY = this.pendingY; // a first y in the cursor state waits for a second one (yy)
+    this.pendingY = false;
     if (this.st === "prefix") {
       if (k === "[") cx.spawn(async (cx) => this.start(cx));
       else if (k === "ctrl-a") { this.sel("terminal.send_key", { keys: "ctrl-a" }); this.leave(); }
@@ -257,8 +270,14 @@ export default class CopyMode extends View {
     }
     if (k === "escape" || k === "q") { this.leave(); return; }
     if (this.st === "copied") { if (this.splash) this.leave(); return; } // the splash shows: any key leaves, none while it is being made
+    if (k === "shift-y" || k === "Y") { cx.spawn(async (cx) => this.yankLines(cx)); return; } // Y: whole line(s)
+    if (k === "y" && this.st === "cursor") { // yy: the line under the cursor
+      if (afterY) cx.spawn(async (cx) => this.yankLines(cx));
+      else { this.pendingY = true; this.note = "y again (or Y) copies this line · v selects"; cx.notify(); }
+      return;
+    }
     if (k === "y" || k === "enter") {
-      if (this.st === "cursor") { this.note = "press v first, move with h j k l, then y"; cx.notify(); } // nothing is selected yet
+      if (this.st === "cursor") { this.note = "press v first, move with h j k l, then y · yy or Y copies the line"; cx.notify(); } // nothing is selected yet
       else cx.spawn(async (cx) => this.copy(cx));
       return;
     }
