@@ -6,12 +6,13 @@
 //   linesdown  Alt-Down     scroll it down 3 lines
 //   top        Cmd-Up       jump to the oldest history
 //   bottom     Cmd-Down     back to the live screen
+//   copymode   Ctrl-A       prefix: next key "[" starts copy mode (mods/copymode)
 // Full-screen programs (Claude Code, Carbonyl, vim) run on the alternate screen, which
 // has no history for Herdr to scroll; there the keys go to the program instead:
 // PageUp/PageDown for the line scrolls, Ctrl-Home/Ctrl-End for top and bottom.
 
 import { View, div } from "gpui-kit";
-import { checking, exec, focused, home, layout, nextCommand, notify, panes, run } from "herdr";
+import { checking, exec, focused, home, layout, nextCommand, notify, openOverlay, panes, run } from "herdr";
 
 function findNode(node, id) {
   if (!node || typeof node !== "object") return null;
@@ -57,7 +58,16 @@ function scroll(args, programKey) {
   return run("terminal.scroll", args);
 }
 
+// Prefix key (keys.json "ctrl-a": "keyhub.copymode"): a small overlay takes the keyboard for the next key.
+// `[` starts copy mode, ctrl-a sends a real ctrl-a to the program, anything else leaves. See mods/copymode.
+function copyMode() {
+  const f = focused();
+  if (!f?.terminal) return;
+  openOverlay({ mod: "copymode", kind: "popup", frame: "none", width: 800, height: 66, at: { x: 180, y: 52 }, props: { terminal: f.terminal, pane: f.pane } });
+}
+
 const COMMANDS = {
+  copymode: copyMode,
   changes: toggleChanges,
   vscode: openInVSCode,
   linesup: () => scroll({ lines: -3 }, "pageup"),
