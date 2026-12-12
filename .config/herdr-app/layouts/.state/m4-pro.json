@@ -2,12 +2,12 @@
   "nodes": {
     "panel": {
       "size": {
-        "px": 508.0
+        "px": 525.0
       }
     },
     "sidebar": {
       "size": {
-        "px": 305.0
+        "px": 370.0
       }
     }
   },
@@ -17,6 +17,10 @@
   },
   "file": {
     "id": "root",
+    "cloned_from": {
+      "name": "main-edited-2",
+      "version": "0.1.21"
+    },
     "options": {
       "pane_gaps": {
         "kind": "choice",
@@ -375,7 +379,7 @@
                             "id": "files",
                             "type": "block",
                             "content": {
-                              "mod": "files",
+                              "mod": "ticket-files",
                               "props": {
                                 "bare": true
                               }
@@ -385,7 +389,7 @@
                             "id": "changes",
                             "type": "block",
                             "content": {
-                              "mod": "changes",
+                              "mod": "ticket-changes",
                               "props": {
                                 "bare": true
                               }
@@ -454,9 +458,6 @@
       }
     ],
     "background": "chrome",
-    "colors": {
-      "selection": "#4b6088"
-    },
     "terminal_padding": [
       6.0,
       18.0
@@ -466,9 +467,6 @@
       12.0,
       16.0
     ],
-    "preview": "mods/sheet-tabs/preview.svg",
-    "link_handlers": [
-      "browser"
-    ]
+    "preview": "mods/sheet-tabs/preview.svg"
   }
 }
