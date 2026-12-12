@@ -4,9 +4,10 @@
 //   cursor      : a blinking cursor, first where the program's cursor is. h j k l (or arrows) move it, u d page,
 //                 w b next and previous word, a e line start and end, g G top and bottom of the history (in a full-screen program the view jumps there too), v starts the selection at the cursor
 //   select      : the same keys move the end of the selection; y or enter copies; v again goes back to the cursor
-//   lines       : yy (cursor state) or Y (either state) copies whole lines: the cursor's line, or every line the selection touches
+//   lines       : yy (cursor state) or Y (either state) copies whole lines: the cursor's line, or every line the selection touches;
+//                 y{count}j / y{count}k (cursor state) copies the cursor's line and count lines below / above (yj, yk: one)
 //   copied      : y or enter always copies; a green splash names what the clipboard holds now (lines, characters, the start
-//                 of the text) for SPLASH_MS (0.6 s), then the mode leaves. Any key leaves at once. y in the
+//                 of the text) for SPLASH_MS (0.25 s), then the mode leaves. Any key leaves at once. y in the
 //                 cursor state only says to press v first. The cursor is one steady cell, never a whole row.
 //   scroll      : ctrl-y / ctrl-b up, ctrl-e / ctrl-f down (3 lines, or PAGE_LINES lines, one by one, smooth); the cursor and
 //                 the selection stay on the same text. In a full-screen program (Claude Code) each line is an alt-up / alt-down
@@ -26,9 +27,10 @@ const DIRECTION = {
   w: "word_next", b: "word_prev",
 };
 
-const SPLASH_MS = 600; // how long the COPIED splash shows before the popup closes
-const LOG = "/tmp/copymode.log"; // DEBUG: one line per step, to find where copy mode stops
-const log = (m) => { try { exec("sh", ["-c", 'printf "%s %s\\n" "$(date +%T)" "$1" >> "$2"', "x", String(m), LOG]).catch(() => {}); } catch (_) {} };
+const SPLASH_MS = 250; // how long the COPIED splash shows before the popup closes
+const DEBUG = false; // true: one line per step in LOG, to find where copy mode stops (each line starts a shell, so it is slow)
+const LOG = "/tmp/copymode.log";
+const log = (m) => { if (!DEBUG) return; try { exec("sh", ["-c", 'printf "%s %s\\n" "$(date +%T)" "$1" >> "$2"', "x", String(m), LOG]).catch(() => {}); } catch (_) {} };
 
 // Scroll the view only, the cursor and the selection stay where they are (terminal.scroll: negative lines go up).
 const PAGE_LINES = 10; // ctrl-b / ctrl-f: a page is this many lines, sent quickly one by one so the eye can follow
@@ -89,6 +91,13 @@ export default class CopyMode extends View {
     return cells.findIndex((c) => /[\p{L}\p{N}]/u.test(c.text));
   }
 
+  // A row the cursor can start on: it has text that begins in the left half. A right-aligned row, such as
+  // Claude Code's token counter above the input ("      59599 tokens"), is status, not content.
+  startable(row) {
+    const col = this.textCol(row);
+    return col >= 0 && col < this.rowLen(row) / 2;
+  }
+
   // The cursor starts on the last line of text above the program's cursor (above the chat input), at its first letter.
   async start(cx) {
     log("copymode: start");
@@ -96,10 +105,11 @@ export default class CopyMode extends View {
     await cx.sleep(80);
     const end = this.selection()?.end, sc = this.scroll();
     let row = Math.max(0, (end?.row ?? (sc ? sc.offset + sc.len - 1 : 0)) - 1);
-    for (let n = 0; n < 60 && row > 0 && this.textCol(row) < 0; n++) row--;
+    for (let n = 0; n < 60 && row > 0 && !this.startable(row); n++) row--;
     this.row = row;
     this.col = Math.max(0, this.textCol(row));
     this.st = "cursor";
+    this.before = exec("pbpaste", []).then((r) => r?.stdout ?? "", () => ""); // read now, so y does not wait for it
     log("copymode: cursor row=" + this.row + " col=" + this.col);
     this.show();
     cx.notify();
@@ -111,10 +121,10 @@ export default class CopyMode extends View {
     log("copymode: copy begins");
     this.st = "copied"; // keys are ignored until the splash exists
     const clip = async () => (await exec("pbpaste", []).catch(() => null))?.stdout ?? "";
-    const before = await clip();
+    const before = await (this.before ?? clip()); // read when copy mode started
     try { run("terminal.copy", {}); log("copymode: run terminal.copy"); } catch (err) { log("copymode: terminal.copy FAILED " + err); } // takes no terminal argument: it copies the focused one
-    await cx.sleep(80); // the copy is done by the time pbpaste runs
-    const text = await clip();
+    let text = await clip();
+    for (let n = 0; n < 4 && text === before; n++) { await cx.sleep(20); text = await clip(); } // the copy may land a moment later
     log("copymode: clipboard before=" + before.length + " after=" + text.length);
     const lines = text.replace(/\n+$/, "").split("\n");
     const first = (lines.find((l) => l.trim() !== "") ?? "").trim().slice(0, 90);
@@ -129,9 +139,11 @@ export default class CopyMode extends View {
 
   // yy / Y: select whole rows (the cursor's row, or in the select state every row from the anchor to the cursor)
   // in line mode, then copy them like y does.
-  async yankLines(cx) {
+  // `rows` ({ from, to }) names the rows instead: y{count}j / y{count}k.
+  async yankLines(cx, rows) {
     const a = this.st === "select" && this.anchor ? this.anchor.row : this.row;
-    const from = Math.min(a, this.row), to = Math.max(a, this.row);
+    const last = Math.max(0, (this.scroll()?.total ?? 1) - 1);
+    const from = Math.max(0, rows ? rows.from : Math.min(a, this.row)), to = Math.min(last, rows ? rows.to : Math.max(a, this.row));
     this.sel("terminal.select", { at: { row: from, col: 0 }, to: { row: to, col: 0 }, mode: "line" });
     await cx.sleep(30);
     return this.copy(cx);
@@ -270,14 +282,28 @@ export default class CopyMode extends View {
     }
     if (k === "escape" || k === "q") { this.leave(); return; }
     if (this.st === "copied") { if (this.splash) this.leave(); return; } // the splash shows: any key leaves, none while it is being made
+    if (afterY && this.st === "cursor") { // after a y: digits build a count, then j or k copies that many more lines
+      if (/^[1-9]$/.test(k) || (k === "0" && this.yCount)) {
+        this.yCount = (this.yCount ?? "") + k;
+        this.pendingY = true;
+        this.note = `y${this.yCount}: j copies down, k copies up · esc cancels`;
+        cx.notify();
+        return;
+      }
+      const n = Number(this.yCount || 1);
+      this.yCount = "";
+      if (k === "j" || k === "down") { cx.spawn(async (cx) => this.yankLines(cx, { from: this.row, to: this.row + n })); return; }
+      if (k === "k" || k === "up") { cx.spawn(async (cx) => this.yankLines(cx, { from: this.row - n, to: this.row })); return; }
+    }
+    this.yCount = "";
     if (k === "shift-y" || k === "Y") { cx.spawn(async (cx) => this.yankLines(cx)); return; } // Y: whole line(s)
     if (k === "y" && this.st === "cursor") { // yy: the line under the cursor
       if (afterY) cx.spawn(async (cx) => this.yankLines(cx));
-      else { this.pendingY = true; this.note = "y again (or Y) copies this line · v selects"; cx.notify(); }
+      else { this.pendingY = true; this.note = "y again (or Y) copies this line · y3j / y3k copies 4 lines · v selects"; cx.notify(); }
       return;
     }
     if (k === "y" || k === "enter") {
-      if (this.st === "cursor") { this.note = "press v first, move with h j k l, then y · yy or Y copies the line"; cx.notify(); } // nothing is selected yet
+      if (this.st === "cursor") { this.note = "press v first, move with h j k l, then y · yy or Y copies the line · y3j copies 4 lines"; cx.notify(); } // nothing is selected yet
       else cx.spawn(async (cx) => this.copy(cx));
       return;
     }
@@ -328,7 +354,7 @@ export default class CopyMode extends View {
     const label = sp ? sp.head : { prefix: "PREFIX", cursor: "COPY · CURSOR", select: "COPY · SELECT", copied: "COPYING…" }[this.st];
     const hint = sp ? sp.detail : this.note ? this.note : {
       prefix: "[ copy mode    ctrl-a send ctrl-a    esc cancel",
-      cursor: "hjkl  w b word  u d page  a e line  g G ends  ^y^e line  ^b^f page  v select  q quit",
+      cursor: "hjkl  w b word  u d page  a e line  g G ends  y3j y3k lines  ^y^e line  ^b^f page  v select  q quit",
       select: "hjkl move  w b word  u d page  a e line  y copy  v undo  q quit",
       copied: "",
     }[this.st];
