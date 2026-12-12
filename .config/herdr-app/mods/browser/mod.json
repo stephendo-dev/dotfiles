@@ -1,0 +1,27 @@
+{
+  "place": "none",
+  "link_handlers": [{ "kind": "url", "pattern": "^https?://" }],
+  "palette": [
+    {
+      "title": "Browser: open on the right",
+      "command": "terminal.open",
+      "args": { "argv": ["env", "-u", "TERM_PROGRAM", "-u", "TERM_PROGRAM_VERSION", "-u", "GHOSTTY_RESOURCES_DIR", "terminal-browser", "open", "https://duckduckgo.com"], "place": "right", "name": "Browser" },
+      "words": "terminal-browser chromium web browser split",
+      "group": "Browser"
+    },
+    {
+      "title": "Browser: open below",
+      "command": "terminal.open",
+      "args": { "argv": ["env", "-u", "TERM_PROGRAM", "-u", "TERM_PROGRAM_VERSION", "-u", "GHOSTTY_RESOURCES_DIR", "terminal-browser", "open", "https://duckduckgo.com"], "place": "down", "name": "Browser" },
+      "words": "terminal-browser chromium web browser split",
+      "group": "Browser"
+    },
+    {
+      "title": "Browser: open in a new tab",
+      "command": "tab.new",
+      "args": { "name": "Browser", "argv": ["env", "-u", "TERM_PROGRAM", "-u", "TERM_PROGRAM_VERSION", "-u", "GHOSTTY_RESOURCES_DIR", "terminal-browser", "open", "https://duckduckgo.com"] },
+      "words": "terminal-browser chromium web browser tab",
+      "group": "Browser"
+    }
+  ]
+}

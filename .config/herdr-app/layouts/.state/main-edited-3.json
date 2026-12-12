@@ -375,7 +375,7 @@
                             "id": "files",
                             "type": "block",
                             "content": {
-                              "mod": "ticket-files",
+                              "mod": "files",
                               "props": {
                                 "bare": true
                               }
@@ -385,7 +385,7 @@
                             "id": "changes",
                             "type": "block",
                             "content": {
-                              "mod": "ticket-changes",
+                              "mod": "changes",
                               "props": {
                                 "bare": true
                               }
@@ -466,6 +466,9 @@
       12.0,
       16.0
     ],
-    "preview": "mods/sheet-tabs/preview.svg"
+    "preview": "mods/sheet-tabs/preview.svg",
+    "link_handlers": [
+      "browser"
+    ]
   }
 }
